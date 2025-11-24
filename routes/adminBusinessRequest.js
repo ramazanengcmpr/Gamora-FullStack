@@ -7,6 +7,11 @@ const { authMiddleware, requireAdmin } = authPkg;
 
 const router = express.Router();
 
+// Regex injection koruması
+function escapeRegex(string) {
+  return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * GET /api/admin/business-requests
  * Tüm başvuruları listele (filtreli)
@@ -21,7 +26,9 @@ router.get("/", authMiddleware, requireAdmin, async (req, res) => {
     }
 
     if (q && q.trim() !== "") {
-      const regex = new RegExp(q.trim(), "i");
+      const safeQuery = escapeRegex(q.trim());
+      const regex = new RegExp(safeQuery, "i");
+
       filter.$or = [
         { fullName: regex },
         { businessName: regex },
@@ -81,35 +88,40 @@ router.get("/:id", authMiddleware, requireAdmin, async (req, res) => {
  * PATCH /api/admin/business-requests/:id/status
  * Başvuru durumunu değiştir (pending/reviewed/approved/rejected)
  */
-router.patch("/:id/status", authMiddleware, requireAdmin, async (req, res) => {
-  try {
-    const { status } = req.body;
-    const allowed = ["pending", "reviewed", "approved", "rejected"];
-    if (!allowed.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Geçersiz status değeri",
-      });
+router.patch(
+  "/:id/status",
+  authMiddleware,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { status } = req.body;
+      const allowed = ["pending", "reviewed", "approved", "rejected"];
+      if (!allowed.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Geçersiz status değeri",
+        });
+      }
+
+      const doc = await BusinessRequest.findByIdAndUpdate(
+        req.params.id,
+        { status },
+        { new: true }
+      );
+
+      if (!doc) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Request not found" });
+      }
+
+      res.json({ success: true, data: doc });
+    } catch (err) {
+      console.error("Update business request status error:", err);
+      res.status(500).json({ success: false, message: "Server error" });
     }
-
-    const doc = await BusinessRequest.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true }
-    );
-
-    if (!doc) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Request not found" });
-    }
-
-    res.json({ success: true, data: doc });
-  } catch (err) {
-    console.error("Update business request status error:", err);
-    res.status(500).json({ success: false, message: "Server error" });
   }
-});
+);
 
 /**
  * DELETE /api/admin/business-requests/:id
